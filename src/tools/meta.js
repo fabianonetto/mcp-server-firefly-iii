@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const metaTools = [
   {
@@ -9,9 +10,9 @@ const metaTools = [
   },
   {
     name: "create_category",
-    description: "Create a new category.",
+    description: "Create a new category. Returns the new category ID.",
     inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-    handler: async (args) => (await apiClient.post("/categories", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/categories", args)).data, "Category created successfully.")
   },
   {
     name: "list_tags",
@@ -21,9 +22,9 @@ const metaTools = [
   },
   {
     name: "create_tag",
-    description: "Create a new tag.",
+    description: "Create a new tag. Returns the new tag ID.",
     inputSchema: { type: "object", properties: { tag: { type: "string" } }, required: ["tag"] },
-    handler: async (args) => (await apiClient.post("/tags", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/tags", args)).data, "Tag created successfully.")
   }
 ];
 

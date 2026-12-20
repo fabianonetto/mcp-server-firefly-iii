@@ -15,13 +15,13 @@ beforeEach(() => mock.reset());
 // 1. TOOL REGISTRY
 // ---------------------------------------------------------------------------
 describe("Tool Registry", () => {
-  test("registers exactly 66 tools", () => {
-    expect(TOOLS.length).toBe(66);
+  test("registers exactly 68 tools", () => {
+    expect(TOOLS.length).toBe(68);
   });
 
   test("all tool names are unique", () => {
     const names = TOOLS.map(tool => tool.name);
-    expect(new Set(names).size).toBe(66);
+    expect(new Set(names).size).toBe(68);
   });
 
   test("every tool has name, description, inputSchema, and handler", () => {
@@ -58,7 +58,7 @@ describe("MCP Server", () => {
   test("ListToolsRequestSchema handler omits handler functions", async () => {
     const handler = mcpServer._requestHandlers.get("tools/list");
     const response = await handler({ method: "tools/list" });
-    expect(response.tools.length).toBe(66);
+    expect(response.tools.length).toBe(68);
     expect(response.tools[0].handler).toBeUndefined();
   });
 });
@@ -67,11 +67,22 @@ describe("MCP Server", () => {
 // 3. CORE
 // ---------------------------------------------------------------------------
 describe("Core", () => {
-  test("get_about: GET /about", async () => {
+  test("get_about: GET /about with version check", async () => {
     const data = { version: "6.0.0", api_version: "2.0.0" };
     mock.onGet("/about").reply(200, { data });
     const result = await t("get_about").handler();
-    expect(result).toEqual({ data });
+    expect(result.data).toEqual(data);
+    expect(result.version_check.detected_version).toBe("6.0.0");
+    expect(result.version_check.recommended_minimum).toBe("6.7.18");
+    expect(result.version_check.level).toBe("warn");
+    expect(result.version_check.warnings[0]).toMatch(/6\.6\.0/);
+  });
+
+  test("get_about: current version reports ok", async () => {
+    mock.onGet("/about").reply(200, { data: { version: "6.7.22" } });
+    const result = await t("get_about").handler();
+    expect(result.version_check.level).toBe("ok");
+    expect(result.version_check.warnings).toEqual([]);
   });
 });
 
@@ -146,8 +157,8 @@ describe("Transactions", () => {
   });
 
   test("create_transaction: POST /transactions with correct envelope", async () => {
-    mock.onPost("/transactions").reply(200, { data: { id: "1" } });
-    await t("create_transaction").handler({
+    mock.onPost("/transactions").reply(200, { data: { id: "1", attributes: { transactions: [{ transaction_journal_id: "11" }] } } });
+    const result = await t("create_transaction").handler({
       description: "Groceries",
       amount: "45.50",
       source_name: "Checking",
@@ -161,6 +172,9 @@ describe("Transactions", () => {
     expect(body.transactions[0].destination_name).toBe("Supermarket");
     expect(body.transactions[0].type).toBe("withdrawal");
     expect(body.transactions[0].date).toBeDefined();
+    expect(result.id).toBe("1");
+    expect(result.transaction_journal_ids).toEqual(["11"]);
+    expect(result.message).toMatch(/created/i);
   });
 
   test("create_transaction: uses provided date", async () => {
@@ -189,13 +203,108 @@ describe("Transactions", () => {
     expect(body.transactions[1].description).toBe("Supplies");
   });
 
-  test("update_transaction: PUT /transactions/:id, strips id from body", async () => {
+  const singleSplitGroup = {
+    data: {
+      id: "7",
+      attributes: {
+        group_title: null,
+        transactions: [
+          { transaction_journal_id: "70", type: "withdrawal", description: "Groceries", amount: "45.50", category_name: "Food" }
+        ]
+      }
+    }
+  };
+
+  const twoSplitGroup = {
+    data: {
+      id: "8",
+      attributes: {
+        group_title: "Supermarket run",
+        transactions: [
+          { transaction_journal_id: "80", type: "withdrawal", description: "Food", amount: "30.00", category_name: "Groceries", notes: "keep me" },
+          { transaction_journal_id: "81", type: "withdrawal", description: "Supplies", amount: "15.00", category_name: "Household", internal_reference: "REF-1" }
+        ]
+      }
+    }
+  };
+
+  test("update_transaction: single split sends envelope with journal id", async () => {
+    mock.onGet("/transactions/7").reply(200, singleSplitGroup);
     mock.onPut("/transactions/7").reply(200, { data: { id: "7" } });
     await t("update_transaction").handler({ id: "7", description: "Updated" });
+    expect(mock.history.get[0].url).toBe("/transactions/7");
     expect(mock.history.put[0].url).toBe("/transactions/7");
     const body = JSON.parse(mock.history.put[0].data);
     expect(body.id).toBeUndefined();
-    expect(body.description).toBe("Updated");
+    expect(body.transactions).toEqual([{ transaction_journal_id: "70", description: "Updated" }]);
+  });
+
+  test("update_transaction: targeted split change preserves the untouched split", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    mock.onPut("/transactions/8").reply(200, { data: { id: "8" } });
+    await t("update_transaction").handler({ id: "8", transaction_journal_id: "81", amount: "16.00" });
+    const body = JSON.parse(mock.history.put[0].data);
+    expect(body.group_title).toBe("Supermarket run");
+    expect(body.transactions).toEqual([
+      { transaction_journal_id: "80" },
+      { transaction_journal_id: "81", amount: "16.00" }
+    ]);
+  });
+
+  test("update_transaction: classification fields apply to all splits without a journal id", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    mock.onPut("/transactions/8").reply(200, { data: { id: "8" } });
+    await t("update_transaction").handler({ id: "8", category_name: "Food" });
+    const body = JSON.parse(mock.history.put[0].data);
+    expect(body.transactions).toEqual([
+      { transaction_journal_id: "80", category_name: "Food" },
+      { transaction_journal_id: "81", category_name: "Food" }
+    ]);
+  });
+
+  test("update_transaction: split-specific field without journal id on multi-split rejects and does not PUT", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    await expect(t("update_transaction").handler({ id: "8", amount: "99.00" }))
+      .rejects.toThrow(/transaction_journal_id/);
+    expect(mock.history.put.length).toBe(0);
+  });
+
+  test("update_transaction: unknown journal id rejects and does not PUT", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    await expect(t("update_transaction").handler({ id: "8", transaction_journal_id: "999", description: "X" }))
+      .rejects.toThrow(/does not belong/);
+    expect(mock.history.put.length).toBe(0);
+  });
+
+  test("update_transaction: transactions array merges per-split updates and preserves unlisted splits", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    mock.onPut("/transactions/8").reply(200, { data: { id: "8" } });
+    await t("update_transaction").handler({
+      id: "8",
+      group_title: "Weekly shop",
+      apply_rules: false,
+      transactions: [{ transaction_journal_id: "80", tags: ["weekly"] }]
+    });
+    const body = JSON.parse(mock.history.put[0].data);
+    expect(body.group_title).toBe("Weekly shop");
+    expect(body.apply_rules).toBe(false);
+    expect(body.transactions).toEqual([
+      { transaction_journal_id: "80", tags: ["weekly"] },
+      { transaction_journal_id: "81" }
+    ]);
+  });
+
+  test("update_transaction: transactions entry without journal id rejects", async () => {
+    mock.onGet("/transactions/8").reply(200, twoSplitGroup);
+    await expect(t("update_transaction").handler({ id: "8", transactions: [{ description: "X" }] }))
+      .rejects.toThrow(/transaction_journal_id/);
+    expect(mock.history.put.length).toBe(0);
+  });
+
+  test("update_transaction: no changes rejects", async () => {
+    mock.onGet("/transactions/7").reply(200, singleSplitGroup);
+    await expect(t("update_transaction").handler({ id: "7" })).rejects.toThrow(/no changes/);
+    expect(mock.history.put.length).toBe(0);
   });
 
   test("delete_transaction: DELETE /transactions/:id", async () => {
@@ -352,18 +461,88 @@ describe("Automation", () => {
     expect(mock.history.get[0].url).toBe("/webhooks");
   });
 
-  test("create_webhook: POST /webhooks with required fields", async () => {
+  test("create_webhook: POST /webhooks with array fields", async () => {
     mock.onPost("/webhooks").reply(200, { data: { id: "1" } });
-    const payload = {
+    const result = await t("create_webhook").handler({
       title: "Discord Alerts",
-      trigger: "STORE_TRANSACTION",
-      response: "TRANSACTIONS",
+      url: "https://discord.com/webhook",
+      triggers: ["STORE_TRANSACTION", "UPDATE_TRANSACTION"],
+      responses: ["TRANSACTIONS"],
+      deliveries: ["JSON"],
+      active: true
+    });
+    expect(mock.history.post[0].url).toBe("/webhooks");
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      title: "Discord Alerts",
+      url: "https://discord.com/webhook",
+      active: true,
+      triggers: ["STORE_TRANSACTION", "UPDATE_TRANSACTION"],
+      responses: ["TRANSACTIONS"],
+      deliveries: ["JSON"]
+    });
+    expect(result.id).toBe("1");
+  });
+
+  test("create_webhook: legacy singular fields are mapped to arrays", async () => {
+    mock.onPost("/webhooks").reply(200, { data: { id: "1" } });
+    await t("create_webhook").handler({
+      title: "Discord Alerts",
+      trigger: "TRIGGER_STORE_TRANSACTION",
+      response: "RESPONSE_TRANSACTIONS",
       delivery: "JSON",
       url: "https://discord.com/webhook"
-    };
-    await t("create_webhook").handler(payload);
-    expect(mock.history.post[0].url).toBe("/webhooks");
-    expect(JSON.parse(mock.history.post[0].data)).toEqual(payload);
+    });
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      title: "Discord Alerts",
+      url: "https://discord.com/webhook",
+      active: true,
+      triggers: ["STORE_TRANSACTION"],
+      responses: ["TRANSACTIONS"],
+      deliveries: ["JSON"]
+    });
+  });
+
+  test("create_webhook: defaults responses to RELEVANT and deliveries to JSON", async () => {
+    mock.onPost("/webhooks").reply(200, { data: { id: "2" } });
+    await t("create_webhook").handler({
+      title: "Anything",
+      url: "https://example.com/hook",
+      triggers: ["ANY"]
+    });
+    const body = JSON.parse(mock.history.post[0].data);
+    expect(body.responses).toEqual(["RELEVANT"]);
+    expect(body.deliveries).toEqual(["JSON"]);
+    expect(body.active).toBe(true);
+  });
+
+  test("create_webhook: invalid trigger value rejects with allowed list", async () => {
+    await expect(t("create_webhook").handler({
+      title: "Bad", url: "https://example.com/hook", triggers: ["NOPE"]
+    })).rejects.toThrow(/Allowed values/);
+    expect(mock.history.post.length).toBe(0);
+  });
+
+  test("create_webhook: missing triggers rejects", async () => {
+    await expect(t("create_webhook").handler({
+      title: "Bad", url: "https://example.com/hook"
+    })).rejects.toThrow(/at least one trigger/);
+  });
+
+  test("get_webhook: GET /webhooks/:id", async () => {
+    mock.onGet("/webhooks/3").reply(200, { data: { id: "3" } });
+    const result = await t("get_webhook").handler({ id: "3" });
+    expect(mock.history.get[0].url).toBe("/webhooks/3");
+    expect(result.data.id).toBe("3");
+  });
+
+  test("update_webhook: PUT /webhooks/:id sends only changed fields", async () => {
+    mock.onPut("/webhooks/3").reply(200, { data: { id: "3" } });
+    await t("update_webhook").handler({ id: "3", active: false, triggers: ["DESTROY_TRANSACTION"] });
+    expect(mock.history.put[0].url).toBe("/webhooks/3");
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      active: false,
+      triggers: ["DESTROY_TRANSACTION"]
+    });
   });
 
   test("delete_webhook: DELETE /webhooks/:id", async () => {
@@ -668,6 +847,180 @@ describe("Admin", () => {
 // ---------------------------------------------------------------------------
 // 15. ERROR HANDLING
 // ---------------------------------------------------------------------------
+describe("Created IDs", () => {
+  const cases = [
+    ["create_account", "/accounts", { name: "Savings", type: "asset" }],
+    ["create_budget", "/budgets", { name: "Groceries" }],
+    ["create_bill", "/bills", { name: "Rent", amount_min: "100", amount_max: "100", date: "2026-01-01", repeat_freq: "monthly" }],
+    ["create_piggy_bank", "/piggy-banks", { name: "Trip", target_amount: "500", account_id: "1" }],
+    ["create_category", "/categories", { name: "Food" }],
+    ["create_tag", "/tags", { tag: "weekly" }],
+    ["create_object_group", "/object-groups", { title: "Household" }],
+    ["create_recurring", "/recurring", { name: "Rent", type: "withdrawal", amount: "100", repeat_freq: "monthly", source_name: "Checking", destination_name: "Landlord" }],
+    ["create_currency", "/currencies", { name: "Euro", code: "EUR", symbol: "€" }],
+    ["create_rule", "/rules", { title: "Categorize", trigger: "store-journal", rule_group_id: "1" }]
+  ];
+
+  for (const [tool, url, args] of cases) {
+    test(`${tool}: returns the created ID`, async () => {
+      mock.onPost(url).reply(200, { data: { id: "42", attributes: {} } });
+      const result = await t(tool).handler(args);
+      expect(result.id).toBe("42");
+      expect(result.data.id).toBe("42");
+      expect(result.message).toMatch(/created/i);
+    });
+  }
+
+  test("create_budget_limit: returns the created ID", async () => {
+    mock.onPost("/budgets/5/limits").reply(200, { data: { id: "9" } });
+    const result = await t("create_budget_limit").handler({ id: "5", amount: "100", start: "2026-01-01", end: "2026-01-31" });
+    expect(result.id).toBe("9");
+  });
+
+  test("create_split_transaction: returns ID and journal IDs", async () => {
+    mock.onPost("/transactions").reply(200, {
+      data: { id: "2", attributes: { transactions: [{ transaction_journal_id: "21" }, { transaction_journal_id: "22" }] } }
+    });
+    const result = await t("create_split_transaction").handler({
+      splits: [{ type: "withdrawal", description: "Food", amount: "30.00", source_name: "Checking", destination_name: "Market" }]
+    });
+    expect(result.id).toBe("2");
+    expect(result.transaction_journal_ids).toEqual(["21", "22"]);
+  });
+
+  test("update_piggy_bank: remove sends a negative amount and returns the piggy bank ID", async () => {
+    mock.onPost("/piggy-banks/4/events").reply(200, { data: { id: "4" } });
+    const result = await t("update_piggy_bank").handler({ id: "4", amount: "25", action: "remove" });
+    const body = JSON.parse(mock.history.post[0].data);
+    expect(body.amount).toBe("-25");
+    expect(body.action).toBe("remove");
+    expect(result.id).toBe("4");
+  });
+
+  test("upload_attachment: failed upload deletes the orphan record", async () => {
+    mock.onPost("/attachments").reply(200, { data: { id: "11" } });
+    mock.onPost("/attachments/11/upload").reply(500, { message: "boom" });
+    mock.onDelete("/attachments/11").reply(204);
+    await expect(t("upload_attachment").handler({
+      filename: "receipt.jpg",
+      attachable_type: "TransactionJournal",
+      attachable_id: "1",
+      content: Buffer.from("fake").toString("base64")
+    })).rejects.toThrow();
+    expect(mock.history.delete[0].url).toBe("/attachments/11");
+  });
+
+  test("upload_attachment: missing content rejects with a clear error", async () => {
+    await expect(t("upload_attachment").handler({
+      filename: "receipt.jpg", attachable_type: "TransactionJournal", attachable_id: "1"
+    })).rejects.toThrow(/requires the file content/);
+    expect(mock.history.post.length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 15b. VERSION AWARENESS
+// ---------------------------------------------------------------------------
+describe("Version Awareness", () => {
+  const { parseVersion, compareVersions, extractVersion, assessVersion, checkFireflyVersion } = require("./src/version.js");
+
+  test("parseVersion handles v-prefixes and suffixes", () => {
+    expect(parseVersion("6.7.22")).toEqual([6, 7, 22]);
+    expect(parseVersion("v6.7.22")).toEqual([6, 7, 22]);
+    expect(parseVersion("6.7")).toEqual([6, 7, 0]);
+    expect(parseVersion("not-a-version")).toBeNull();
+    expect(parseVersion(undefined)).toBeNull();
+  });
+
+  test("compareVersions orders correctly", () => {
+    expect(compareVersions("6.7.17", "6.7.18")).toBe(-1);
+    expect(compareVersions("6.7.18", "6.7.18")).toBe(0);
+    expect(compareVersions("6.8.0", "6.7.22")).toBe(1);
+    expect(compareVersions("junk", "6.7.18")).toBeNull();
+  });
+
+  test("extractVersion reads the /about payload", () => {
+    expect(extractVersion({ data: { version: "6.7.22" } })).toBe("6.7.22");
+    expect(extractVersion({ version: "6.6.0" })).toBe("6.6.0");
+    expect(extractVersion({})).toBeNull();
+    expect(extractVersion(null)).toBeNull();
+  });
+
+  test("assessVersion warns below the floors and is ok at/above 6.7.18", () => {
+    expect(assessVersion("6.7.22").level).toBe("ok");
+    expect(assessVersion("6.7.18").level).toBe("ok");
+    const belowSecurity = assessVersion("6.7.10");
+    expect(belowSecurity.level).toBe("warn");
+    expect(belowSecurity.warnings[0]).toMatch(/6\.7\.18/);
+    const belowTokenEra = assessVersion("6.5.2");
+    expect(belowTokenEra.level).toBe("warn");
+    expect(belowTokenEra.warnings[0]).toMatch(/6\.6\.0/);
+    expect(assessVersion(null).level).toBe("unknown");
+  });
+
+  test("checkFireflyVersion logs a warning below the floor and never throws", async () => {
+    mock.onGet("/about").reply(200, { data: { version: "6.5.0" } });
+    const logs = [];
+    const assessment = await checkFireflyVersion(apiClient, (msg) => logs.push(msg));
+    expect(assessment.level).toBe("warn");
+    expect(logs.join("\n")).toMatch(/WARNING/);
+  });
+
+  test("checkFireflyVersion survives a failed /about call", async () => {
+    mock.onGet("/about").networkError();
+    const logs = [];
+    const assessment = await checkFireflyVersion(apiClient, (msg) => logs.push(msg));
+    expect(assessment.level).toBe("unknown");
+    expect(logs.join("\n")).toMatch(/could not check/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 15c. STRUCTURED ERRORS
+// ---------------------------------------------------------------------------
+describe("Structured Errors", () => {
+  const { describeError, formatErrorText } = require("./src/errors.js");
+
+  function axiosError(status, data) {
+    const err = new Error(`Request failed with status code ${status}`);
+    err.response = { status, data };
+    return err;
+  }
+
+  test("422 errors carry status, message and flattened validation details", () => {
+    const described = describeError(axiosError(422, {
+      message: "The given data was invalid.",
+      errors: { triggers: ["The triggers field is required."], url: ["The url must start with https."] }
+    }));
+    expect(described.status).toBe(422);
+    expect(described.message).toMatch(/invalid/);
+    expect(described.details).toContain("triggers: The triggers field is required.");
+    expect(described.details).toContain("url: The url must start with https.");
+    expect(formatErrorText(axiosError(422, { message: "x", errors: { a: ["b"] } }))).toMatch(/Validation details/);
+  });
+
+  test("401 errors carry the token-regeneration hint", () => {
+    const text = formatErrorText(axiosError(401, { message: "Unauthorized" }));
+    expect(text).toContain("401");
+    expect(text).toContain("Unauthorized");
+    expect(text).toMatch(/6\.6\.0 invalidated/);
+    expect(text).toMatch(/Personal Access Token/);
+  });
+
+  test("410 errors explain rule-deleted semantics", () => {
+    expect(formatErrorText(axiosError(410, { message: "Gone" }))).toMatch(/rule deleted/);
+  });
+
+  test("MCP handler surfaces the 401 hint as isError text", async () => {
+    mock.onGet("/about").reply(401, { message: "Unauthorized" });
+    const handler = mcpServer._requestHandlers.get("tools/call");
+    const response = await handler({ method: "tools/call", params: { name: "get_about", arguments: {} } });
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toContain("Unauthorized");
+    expect(response.content[0].text).toMatch(/regenerate your Personal Access Token/i);
+  });
+});
+
 describe("Error Handling", () => {
   test("API error response is propagated to MCP handler as isError", async () => {
     mock.onGet("/about").reply(401, { message: "Unauthorized" });
@@ -815,7 +1168,7 @@ describe("Streamable HTTP Transport (Issue #16)", () => {
 
     expect(listRes.status).toBe(200);
     const listData = await listRes.json();
-    expect(listData.result.tools.length).toBe(66);
+    expect(listData.result.tools.length).toBe(68);
 
     // 3. Call tool
     mock.onGet("/about").reply(200, { version: "6.0.0" });

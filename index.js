@@ -11,6 +11,8 @@ const {
 const { randomUUID } = require("crypto");
 const express = require("express");
 const { FIREFLY_URL, FIREFLY_TOKEN, PORT, apiClient } = require("./src/config.js");
+const { describeError, formatErrorText } = require("./src/errors.js");
+const { checkFireflyVersion } = require("./src/version.js");
 
 // Import modular tools
 const coreTools = require("./src/tools/core.js");
@@ -49,7 +51,7 @@ const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
 // Creates a fresh Server instance per session/connection to avoid collisions
 function createMcpServer() {
   const server = new Server(
-    { name: "mcp-server-firefly-iii", version: "3.0.0" },
+    { name: "mcp-server-firefly-iii", version: "3.1.0" },
     { capabilities: { tools: {} } }
   );
 
@@ -64,10 +66,9 @@ function createMcpServer() {
       const result = await tool.handler(request.params.arguments || {});
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     } catch (error) {
-      // Sanitize error: extract message/errors fields only — avoid leaking raw stack traces
-      const errData = error.response?.data;
-      const message = errData?.message || (errData?.errors ? JSON.stringify(errData.errors) : null) || error.message;
-      return { isError: true, content: [{ type: "text", text: String(message) }] };
+      // Structured error: status + Firefly message/validation details + hint.
+      // Never leaks raw stack traces or axios internals.
+      return { isError: true, content: [{ type: "text", text: formatErrorText(error) }] };
     }
   });
 
@@ -257,7 +258,8 @@ function createApp() {
         const result = await tool.handler(req.method === 'GET' ? req.query : req.body);
         res.json(result);
       } catch (e) {
-        res.status(500).json({ error: e.message });
+        const described = describeError(e);
+        res.status(described.status || 500).json(described);
       }
     });
   });
@@ -266,7 +268,7 @@ function createApp() {
     const host = req.get('host');
     const spec = {
       openapi: "3.0.0",
-      info: { title: "Firefly III AI Bridge", version: "3.0.0" },
+      info: { title: "Firefly III AI Bridge", version: "3.1.0" },
       servers: [{ url: `http://${host}/api` }],
       paths: {}
     };
@@ -287,6 +289,10 @@ function createApp() {
 }
 
 async function runServer() {
+  // Warn (never block) when the connected Firefly III is below the
+  // recommended version floor or its version cannot be determined.
+  checkFireflyVersion(apiClient).catch(() => {});
+
   if (PORT) {
     const { app, transports } = createApp();
 
@@ -318,4 +324,4 @@ if (require.main === module) {
   runServer().catch(console.error);
 }
 
-module.exports = { mcpServer, createMcpServer, createApp, TOOLS, apiClient };
+module.exports = { mcpServer, createMcpServer, createApp, TOOLS, apiClient, describeError, formatErrorText, checkFireflyVersion };

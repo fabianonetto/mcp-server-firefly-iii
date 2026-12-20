@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const accountsTools = [
   {
@@ -15,7 +16,7 @@ const accountsTools = [
   },
   {
     name: "create_account",
-    description: "Create a new account.",
+    description: "Create a new account. Returns the new account ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,7 +31,7 @@ const accountsTools = [
       },
       required: ["name", "type"]
     },
-    handler: async (args) => (await apiClient.post("/accounts", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/accounts", args)).data, "Account created successfully.")
   },
   {
     name: "update_account",

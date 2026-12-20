@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const budgetsTools = [
   {
@@ -15,9 +16,9 @@ const budgetsTools = [
   },
   {
     name: "create_budget",
-    description: "Create a new budget.",
+    description: "Create a new budget. Returns the new budget ID.",
     inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-    handler: async (args) => (await apiClient.post("/budgets", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/budgets", args)).data, "Budget created successfully.")
   },
   {
     name: "update_budget",
@@ -49,7 +50,7 @@ const budgetsTools = [
   },
   {
     name: "create_budget_limit",
-    description: "Set a monetary limit for a budget period.",
+    description: "Set a monetary limit for a budget period. Returns the new budget limit ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,7 +64,7 @@ const budgetsTools = [
     },
     handler: async (args) => {
       const { id, ...data } = args;
-      return (await apiClient.post(`/budgets/${id}/limits`, data)).data;
+      return createdResult((await apiClient.post(`/budgets/${id}/limits`, data)).data, "Budget limit created successfully.");
     }
   },
   {

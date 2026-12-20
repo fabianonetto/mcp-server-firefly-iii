@@ -1,18 +1,23 @@
-# Firefly III MCP Tool Reference (v3.0.0 DEFINITIVE)
+# Firefly III MCP Tool Reference (v3.1.0)
 
-This document provides a definitive list of all 66 tools available in the Firefly III AI Bridge.
+This document provides a definitive list of all 68 tools available in the Firefly III AI Bridge.
+
+Notes:
+- **Firefly III version:** ≥ 6.7.18 recommended; ≥ 6.6.0 required (6.6.0 invalidated all OAuth tokens/clients — regenerate your Personal Access Token if you see 401s). The server warns at startup when the detected version is below the recommended floor.
+- **Create tools** return `{message, id, data}` with the created resource's ID (`create_transaction`/`create_split_transaction` also return `transaction_journal_ids`).
+- **Errors** are structured: HTTP status, Firefly's message, flattened 422 validation details, and hints (e.g. token regeneration on 401).
 
 ## 🛠️ Tool Registry
 
 ### 🏗️ System
-- `get_about`: Connection and version details.
+- `get_about`: Connection and version details, including a `version_check` field (detected version, recommended minimum 6.7.18, warnings).
 
 ### 💸 Transactions (Exhaustive)
 - `list_transactions`: History retrieval with pagination.
 - `get_transaction`: Deep-dive into a specific transaction.
 - `create_transaction`: Intelligent recording (Simple).
 - `create_split_transaction`: Create a single entry with multiple categories/amounts (e.g., one grocery receipt split into Food and Household).
-- `update_transaction`: Correct transaction group descriptions.
+- `update_transaction`: Split-safe updates. The server fetches the transaction group first and resubmits every split by `transaction_journal_id`, so untouched splits and fields are never deleted. Classification fields (description, category, tags, …) apply to all splits unless `transaction_journal_id` targets one; split-specific fields (amount, date, source/destination, …) require `transaction_journal_id` on multi-split transactions. An advanced `transactions[]` array allows per-split updates. `group_title`, `apply_rules`, and `fire_webhooks` are supported.
 - `delete_transaction`: Remove financial records.
 - `search_transactions`: Powerful query-based search.
 
@@ -77,10 +82,14 @@ This document provides a definitive list of all 66 tools available in the Firefl
 - `get_rule_group`: Read a specific group.
 - `trigger_rule_group`: Manually execute automation sets.
 
-### 🔗 Webhooks
+### 🔗 Webhooks (Firefly ≥ 6.4.0 shape)
 - `list_webhooks`: View external integrations.
-- `create_webhook`: Add a notification target.
+- `get_webhook`: Read a single webhook by ID.
+- `create_webhook`: Add a notification target. Uses `triggers`/`responses`/`deliveries` arrays (legacy singular `trigger`/`response`/`delivery` are mapped automatically; `responses` defaults to `["RELEVANT"]`, `deliveries` to `["JSON"]`). Firefly generates the secret and returns it in the response data.
+- `update_webhook`: Change a webhook's title, URL, active flag, triggers, responses, or deliveries. Only passed fields change.
 - `delete_webhook`: Remove an integration.
+
+Trigger values: `ANY`, `STORE_TRANSACTION`, `UPDATE_TRANSACTION`, `DESTROY_TRANSACTION`, `STORE_BUDGET`, `UPDATE_BUDGET`, `DESTROY_BUDGET`, `STORE_UPDATE_BUDGET_LIMIT`. Response values: `TRANSACTIONS`, `ACCOUNTS`, `BUDGET`, `RELEVANT`, `NONE`. Note: webhooks must be enabled in Firefly settings to fire.
 
 ### 🌍 Currencies & Preferences
 - `list_currencies`: View all defined currencies.

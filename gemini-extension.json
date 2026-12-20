@@ -1,6 +1,6 @@
 {
   "name": "firefly-iii-universal-bridge",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Exhaustive AI Bridge for Firefly III with 66 tools for full finance mastery.",
   "mcpServers": {
     "firefly": {

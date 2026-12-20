@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const groupsTools = [
   {
@@ -9,7 +10,7 @@ const groupsTools = [
   },
   {
     name: "create_object_group",
-    description: "Create a new object group.",
+    description: "Create a new object group. Returns the new object group ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18,7 +19,7 @@ const groupsTools = [
       },
       required: ["title"]
     },
-    handler: async (args) => (await apiClient.post("/object-groups", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/object-groups", args)).data, "Object group created successfully.")
   }
 ];
 
