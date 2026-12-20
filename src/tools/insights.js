@@ -27,11 +27,12 @@ const insightsTools = [
       required: ["filename", "attachable_type", "attachable_id", "content"]
     },
     handler: async (args) => {
-      const { content, ...meta } = args;
+      const { content, content_base64, ...meta } = args;
+      const fileContent = content ?? content_base64;
       const createResponse = await apiClient.post("/attachments", meta);
       const attachmentId = createResponse.data?.data?.id;
       if (!attachmentId) throw new Error("Attachment record created but no ID returned.");
-      const buffer = Buffer.from(content, "base64");
+      const buffer = Buffer.from(fileContent, "base64");
       await apiClient.post(`/attachments/${attachmentId}/upload`, buffer, {
         headers: { "Content-Type": "application/octet-stream" }
       });
