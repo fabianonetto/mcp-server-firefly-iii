@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const billsTools = [
   {
@@ -9,7 +10,7 @@ const billsTools = [
   },
   {
     name: "create_bill",
-    description: "Create a new bill.",
+    description: "Create a new bill. Returns the new bill ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -21,7 +22,7 @@ const billsTools = [
       },
       required: ["name", "amount_min", "amount_max", "date", "repeat_freq"]
     },
-    handler: async (args) => (await apiClient.post("/bills", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/bills", args)).data, "Bill created successfully.")
   },
   {
     name: "delete_bill",
@@ -40,7 +41,7 @@ const billsTools = [
   },
   {
     name: "create_piggy_bank",
-    description: "Create a new piggy bank.",
+    description: "Create a new piggy bank. Returns the new piggy bank ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -50,19 +51,29 @@ const billsTools = [
       },
       required: ["name", "target_amount", "account_id"]
     },
-    handler: async (args) => (await apiClient.post("/piggy-banks", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/piggy-banks", args)).data, "Piggy bank created successfully.")
   },
   {
     name: "update_piggy_bank",
-    description: "Add/remove money from goal.",
+    description: "Add or remove money from a piggy bank goal. Use action \"remove\" to take money out (sent as a negative amount, which is how Firefly records removals).",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string" }, amount: { type: "string" } },
+      properties: {
+        id: { type: "string" },
+        amount: { type: "string" },
+        action: { type: "string", enum: ["add", "remove"], description: "Defaults to add. \"remove\" sends a negative amount." }
+      },
       required: ["id", "amount"]
     },
     handler: async (args) => {
-      await apiClient.post(`/piggy-banks/${args.id}/events`, { amount: args.amount });
-      return { message: "Piggy bank updated successfully." };
+      const amount = args.action === "remove" && !String(args.amount).startsWith("-")
+        ? `-${args.amount}`
+        : args.amount;
+      const body = args.action ? { amount, action: args.action } : { amount };
+      const response = await apiClient.post(`/piggy-banks/${args.id}/events`, body);
+      const result = { message: "Piggy bank updated successfully.", id: args.id };
+      if (response.data?.data !== undefined) result.data = response.data.data;
+      return result;
     }
   },
   {

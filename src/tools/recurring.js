@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const recurringTools = [
   {
@@ -15,7 +16,7 @@ const recurringTools = [
   },
   {
     name: "create_recurring",
-    description: "Create a new recurring transaction rule.",
+    description: "Create a new recurring transaction rule. Returns the new recurring transaction ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -28,7 +29,7 @@ const recurringTools = [
       },
       required: ["name", "type", "amount", "repeat_freq", "source_name", "destination_name"]
     },
-    handler: async (args) => (await apiClient.post("/recurring", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/recurring", args)).data, "Recurring transaction created successfully.")
   },
   {
     name: "update_recurring",

@@ -1,8 +1,10 @@
-# Universal Firefly III AI Bridge (v3.0.0)
+# Universal Firefly III AI Bridge (v3.1.0)
 
 A professional-grade, AI-agnostic bridge providing exhaustive 100% API coverage for connecting AI assistants to your [Firefly III](https://github.com/firefly-iii/firefly-iii) personal finance instance.
 
-**66 tools** covering every major Firefly III capability: accounts, transactions, budgets, bills, recurring rules, automation, insights, attachments, currencies, and more.
+**68 tools** covering every major Firefly III capability: accounts, transactions, budgets, bills, recurring rules, automation, insights, attachments, currencies, and more.
+
+> **Firefly III version:** this server targets Firefly III **≥ 6.7.18** (recommended) and requires the post-6.6.0 token era (see below). At startup it checks your Firefly version via `GET /about` and logs a warning if it is below the recommended floor — startup is never blocked. `get_about` reports the detected version and any warnings.
 
 ---
 
@@ -24,9 +26,11 @@ A professional-grade, AI-agnostic bridge providing exhaustive 100% API coverage 
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) v18 or later
-- A running [Firefly III](https://github.com/firefly-iii/firefly-iii) instance
+- A running [Firefly III](https://github.com/firefly-iii/firefly-iii) instance, **version 6.7.18 or later recommended** (6.6.0 minimum — see the token note below)
 - A **Personal Access Token** from Firefly III  
   *(Profile → OAuth → Personal Access Tokens → Create new token)*
+
+> **401 errors after upgrading Firefly?** Firefly III **6.6.0 invalidated all existing OAuth tokens and clients**. If the server suddenly reports `401 Unauthorized`, regenerate your Personal Access Token (Profile → OAuth → Personal Access Tokens) and update `FIREFLY_TOKEN`. The server includes this hint in 401 error messages.
 
 ### Clone and install
 
@@ -228,14 +232,14 @@ Available endpoints:
 | Transactions | 7 | CRUD, split transactions, search |
 | Budgets | 8 | Budgets + monetary limits |
 | Bills & Piggy Banks | 7 | Bill tracking + savings goals |
-| Automation | 11 | Rules, rule groups, webhooks |
+| Automation | 13 | Rules, rule groups, webhooks (incl. get/update) |
 | Recurring | 5 | Recurring transaction rules |
 | System | 8 | Currencies + user preferences |
 | Insights | 7 | Attachments, charts, net worth, spending |
 | Meta | 4 | Categories + tags |
 | Object Groups | 2 | Account/piggy bank organization |
 | Admin | 1 | Data export |
-| **Total** | **66** | |
+| **Total** | **68** | |
 
 ---
 
@@ -243,10 +247,10 @@ Available endpoints:
 
 | Document | Description |
 | :--- | :--- |
-| [docs/API.md](docs/API.md) | Complete reference for all 66 tools and their input schemas |
+| [docs/API.md](docs/API.md) | Complete reference for all 68 tools and their input schemas |
 | [docs/PROMPTS.md](docs/PROMPTS.md) | Prompt examples for common financial tasks |
 | [docs/USE_CASES.md](docs/USE_CASES.md) | Strategic guides: tax assistant, subscription auditor, receipt manager |
-| [docs/TESTING.md](docs/TESTING.md) | Test suite documentation (78 tests, all tools covered) |
+| [docs/TESTING.md](docs/TESTING.md) | Test suite documentation (122 tests, all tools covered) |
 | [CLAUDE.md](CLAUDE.md) | Claude Code & Claude Desktop setup guide |
 | [gemini.md](gemini.md) | Gemini CLI extension guide |
 
@@ -258,7 +262,7 @@ Available endpoints:
 npm test
 ```
 
-78 tests covering all 66 tools. No live Firefly III instance required — all API calls are mocked.
+122 tests covering all 68 tools. No live Firefly III instance required — all API calls are mocked.
 See [docs/TESTING.md](docs/TESTING.md) for details.
 
 ---
@@ -276,4 +280,4 @@ See [docs/TESTING.md](docs/TESTING.md) for details.
 - [x] v1.x — Initial connectivity
 - [x] v2.x — Exhaustive API coverage (CRUD & core admin)
 - [x] v3.x — Power user features (splits, insights, automation)
-- [x] v3.1.0 — Official Docker image & CI/CD
+- [x] v3.1.0 — Official Docker image & CI/CD; Firefly ≥6.4 webhook shape (+ get/update webhook), split-safe `update_transaction`, structured errors with 401 token hint, startup version check, created-ID returns

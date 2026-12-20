@@ -22,19 +22,30 @@ const insightsTools = [
         filename: { type: "string" },
         attachable_type: { type: "string", description: "e.g. 'TransactionJournal'" },
         attachable_id: { type: "string", description: "ID of the object to attach to" },
-        content: { type: "string", description: "Base64-encoded file content" }
+        content: { type: "string", description: "Base64-encoded file content" },
+        content_base64: { type: "string", description: "Alias for content." }
       },
-      required: ["filename", "attachable_type", "attachable_id", "content"]
+      required: ["filename", "attachable_type", "attachable_id"]
     },
     handler: async (args) => {
-      const { content, ...meta } = args;
+      const { content, content_base64, ...meta } = args;
+      const fileContent = content ?? content_base64;
+      if (!fileContent) {
+        throw new Error("upload_attachment requires the file content: pass content (or its alias content_base64) as a base64-encoded string.");
+      }
       const createResponse = await apiClient.post("/attachments", meta);
       const attachmentId = createResponse.data?.data?.id;
       if (!attachmentId) throw new Error("Attachment record created but no ID returned.");
-      const buffer = Buffer.from(content, "base64");
-      await apiClient.post(`/attachments/${attachmentId}/upload`, buffer, {
-        headers: { "Content-Type": "application/octet-stream" }
-      });
+      try {
+        const buffer = Buffer.from(fileContent, "base64");
+        await apiClient.post(`/attachments/${attachmentId}/upload`, buffer, {
+          headers: { "Content-Type": "application/octet-stream" }
+        });
+      } catch (uploadError) {
+        // Do not leave an orphan attachment record behind on upload failure.
+        try { await apiClient.delete(`/attachments/${attachmentId}`); } catch (_) {}
+        throw uploadError;
+      }
       return { message: "Attachment uploaded successfully.", id: attachmentId };
     }
   },

@@ -1,4 +1,5 @@
 const { apiClient } = require("../config.js");
+const { createdResult } = require("../util.js");
 
 const systemTools = [
   {
@@ -15,7 +16,7 @@ const systemTools = [
   },
   {
     name: "create_currency",
-    description: "Store a new currency.",
+    description: "Store a new currency. Returns the new currency ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -26,7 +27,7 @@ const systemTools = [
       },
       required: ["name", "code", "symbol"]
     },
-    handler: async (args) => (await apiClient.post("/currencies", args)).data
+    handler: async (args) => createdResult((await apiClient.post("/currencies", args)).data, "Currency created successfully.")
   },
   {
     name: "update_currency",
@@ -67,13 +68,21 @@ const systemTools = [
   },
   {
     name: "update_preference",
-    description: "Update a specific preference.",
+    description: "Update a specific preference. Pass the new value as data (value is accepted as an alias).",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" }, data: { type: "string" } },
-      required: ["name", "data"]
+      properties: {
+        name: { type: "string" },
+        data: { type: "string", description: "New preference value." },
+        value: { type: "string", description: "Alias for data." }
+      },
+      required: ["name"]
     },
-    handler: async (args) => (await apiClient.put(`/preferences/${args.name}`, { data: args.data })).data
+    handler: async (args) => {
+      const data = args.data ?? args.value;
+      if (data === undefined) throw new Error("update_preference requires a value: pass data (or its alias value).");
+      return (await apiClient.put(`/preferences/${args.name}`, { data })).data;
+    }
   }
 ];
 
