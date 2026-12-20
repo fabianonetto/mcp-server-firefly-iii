@@ -34,7 +34,7 @@ const transactionsTools = [
       const today = new Date().toISOString().split('T')[0];
       const payload = {
         error_if_duplicate_hash: false,
-        transactions: [{ ...args, date: args.date || today }]
+        transactions: [{ type: "withdrawal", ...args, date: args.date || today }]
       };
       await apiClient.post("/transactions", payload);
       return { message: "Transaction created successfully." };

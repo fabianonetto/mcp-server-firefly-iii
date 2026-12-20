@@ -73,7 +73,7 @@ const systemTools = [
       properties: { name: { type: "string" }, data: { type: "string" } },
       required: ["name", "data"]
     },
-    handler: async (args) => (await apiClient.put(`/preferences/${args.name}`, { data: args.data })).data
+    handler: async (args) => (await apiClient.put(`/preferences/${args.name}`, { data: args.data ?? args.value })).data
   }
 ];
 

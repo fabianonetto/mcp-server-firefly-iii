@@ -61,7 +61,11 @@ const billsTools = [
       required: ["id", "amount"]
     },
     handler: async (args) => {
-      await apiClient.post(`/piggy-banks/${args.id}/events`, { amount: args.amount });
+      const amount = args.action === "remove" && !String(args.amount).startsWith("-")
+        ? `-${args.amount}`
+        : args.amount;
+      const body = args.action ? { amount, action: args.action } : { amount };
+      await apiClient.post(`/piggy-banks/${args.id}/events`, body);
       return { message: "Piggy bank updated successfully." };
     }
   },
